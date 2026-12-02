@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.os.RemoteException
 import android.util.Log
 import nkbe.util.ModuleMetadataReader
 import io.github.libxposed.service.HookedProcess
@@ -128,14 +129,20 @@ class XposedServiceBinder(
         return remoteStore.requestPreferences(group, null)
     }
 
-    override fun updateRemotePreferences(group: String, diff: Bundle) {
-        enforceCaller()
-        remoteStore.updatePreferences(group, diff)
-    }
+    override fun updateRemotePreferences(group: String, diff: Bundle) =
+        writeRemotePreferences { remoteStore.updatePreferences(group, diff) }
 
-    override fun deleteRemotePreferences(group: String) {
+    override fun deleteRemotePreferences(group: String) =
+        writeRemotePreferences { remoteStore.deletePreferences(group) }
+
+    private inline fun writeRemotePreferences(write: () -> Unit) {
         enforceCaller()
-        remoteStore.deletePreferences(group)
+        try {
+            write()
+        } catch (failure: RemoteException) {
+            Log.w(TAG, "Failed to write remote preferences", failure)
+            throw IllegalStateException("Failed to write remote preferences")
+        }
     }
 
     override fun listRemoteFiles(): Array<String> {
