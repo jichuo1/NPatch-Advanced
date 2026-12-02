@@ -24,6 +24,7 @@ class XposedServiceBinder(
 
     private companion object {
         const val TAG = "XposedServiceBinder"
+        const val KEY_REPORT_WRITE_FAILURE = "reportWriteFailure"
     }
 
     private val remoteStore by lazy { NPatchRemoteStore.get(lspApp, packageName) }
@@ -130,18 +131,20 @@ class XposedServiceBinder(
     }
 
     override fun updateRemotePreferences(group: String, diff: Bundle) =
-        writeRemotePreferences { remoteStore.updatePreferences(group, diff) }
+        writeRemotePreferences(diff) { remoteStore.updatePreferences(group, diff) }
 
     override fun deleteRemotePreferences(group: String) =
-        writeRemotePreferences { remoteStore.deletePreferences(group) }
+        writeRemotePreferences(null) { remoteStore.deletePreferences(group) }
 
-    private inline fun writeRemotePreferences(write: () -> Unit) {
+    private inline fun writeRemotePreferences(diff: Bundle?, write: () -> Unit) {
         enforceCaller()
         try {
             write()
         } catch (failure: RemoteException) {
-            Log.w(TAG, "Failed to write remote preferences", failure)
-            throw IllegalStateException("Failed to write remote preferences")
+            val reportFailure = runCatching { diff?.getBoolean(KEY_REPORT_WRITE_FAILURE) == true }.getOrDefault(false)
+            Log.w(TAG, "Failed to write remote preferences (reportWriteFailure=$reportFailure)", failure)
+            if (reportFailure) throw IllegalStateException("Failed to write remote preferences")
+            throw failure
         }
     }
 
